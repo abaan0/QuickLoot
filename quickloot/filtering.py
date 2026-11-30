@@ -14,7 +14,7 @@ FOOD = (
     "maggi", "samosa", "fries", "dessert", "pudding", "yogurt", "yoghurt",
     "curd", "paneer", "cheese", "butter", "milk", "milkshake", "lassi",
     "juice", "soft drink", "soda", "cola", "coffee", "tea", "energy drink",
-    "protein bar", "granola bar", "energy bar", "icecream cake", "noice",
+    "protein ball", "protein bar", "mojito", "granola bar", "energy bar", "icecream cake",
     "fruit juice", "breakfast cereal", "cornflakes", "corn flakes",
     "dry fruit", "cashew", "almond", "pistachio", "peanut", "cranberry"
 )
@@ -58,8 +58,8 @@ BLOCKED_PRODUCTS = (
     "backpack", "luggage", "suitcase", "gold coin", "silver coin",
     "jewellery", "jewelry", "necklace", "perfume", "makeup", "lipstick",
     "spectacles", "eyeglasses", "sunglasses", "movie ticket", "movie tickets",
-    "gift card", "recharge", "mobile data", "upi cashback", "credit card",
-    "debit card", "insurance", "flight ticket", "hotel booking"
+    "gift card", "recharge", "mobile data", "upi cashback",
+    "insurance", "flight ticket", "hotel booking"
 )
 FOOD_DELIVERY = ("swiggy", "zomato", "eatsure", "domino", "pizza hut")
 GROCERY_PLATFORMS = (
@@ -110,6 +110,10 @@ def classify(text: str, preferred_city: str = "Mumbai") -> Classification:
                 t,
             ):
                 return Classification(None, f"only available in {city}")
+
+    # Credit/debit cards are payment conditions, not necessarily the product.
+    if re.search(r"\b(?:apply for|get a new|newly launched)\s+(?:a\s+)?(?:credit|debit) card\b", t):
+        return Classification(None, "card promotion")
 
     has_price = bool(re.search(r"(?:₹|rs\.?\s*)\s*[\d,]+|\b\d+(?:\.\d+)?\s*%\s*off\b", t))
     has_deal = has_price or _contains(t, DEAL_PHRASES)

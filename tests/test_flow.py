@@ -20,7 +20,7 @@ class FlowTests(unittest.TestCase):
         Path("config.json").write_text(json.dumps({
             "channels": ["sample"],
             "preferred_city": "Mumbai",
-            "max_post_age_hours": 6,
+            "max_post_age_hours": 0.25,
             "max_alerts_per_run": 12,
         }), encoding="utf-8")
         self.post1 = DealPost(

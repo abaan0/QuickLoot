@@ -27,8 +27,11 @@ def load_state(path: Path = STATE_PATH) -> dict:
 def save_state(state: dict, path: Path = STATE_PATH) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     # Insertion-ordered dictionaries keep recently observed IDs on disk.
-    state["seen"] = dict(list(state["seen"].items())[-MAX_SEEN:])
-    state["sent_hashes"] = dict(list(state["sent_hashes"].items())[-MAX_HASHES:])
+    # Keep dictionary identities: the scanner retains references while saving.
+    for key, limit in (("seen", MAX_SEEN), ("sent_hashes", MAX_HASHES)):
+        mapping = state[key]
+        for old in list(mapping)[:max(0, len(mapping) - limit)]:
+            del mapping[old]
     fd, temporary = tempfile.mkstemp(prefix=".state-", dir=path.parent, text=True)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as file:

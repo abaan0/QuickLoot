@@ -10,6 +10,8 @@ from urllib.parse import urlparse
 
 import requests
 from bs4 import BeautifulSoup
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 
 @dataclass(frozen=True)
@@ -88,14 +90,26 @@ def fetch_channel(channel: str, session: requests.Session | None = None) -> list
     if not channel or not channel.replace("_", "").isalnum():
         raise ValueError(f"Invalid public Telegram channel: {channel!r}")
 
-    client = session or requests.Session()
-    response = client.get(
-        f"https://t.me/s/{channel}",
-        timeout=25,
-        headers={"User-Agent": "Mozilla/5.0 (compatible; QuickLoot/1.0)"},
-    )
-    response.raise_for_status()
-    posts = parse_preview(response.text, channel)
+    def read(client):
+        response = client.get(
+            f"https://t.me/s/{channel}",
+            timeout=(5, 10),
+            headers={"User-Agent": "Mozilla/5.0 (compatible; QuickLoot/2.0)",
+                     "Cache-Control": "no-cache", "Pragma": "no-cache"},
+        )
+        response.raise_for_status()
+        return parse_preview(response.text, channel)
+
+    if session is not None:
+        posts = read(session)
+    else:
+        with requests.Session() as client:
+            client.mount("https://", HTTPAdapter(max_retries=Retry(
+                total=1, connect=1, read=1, status=1, backoff_factor=0.5,
+                status_forcelist=(500, 502, 503, 504),
+                allowed_methods=frozenset({"GET"}), respect_retry_after_header=False,
+            )))
+            posts = read(client)
     if not posts:
         raise ValueError(
             f"No readable messages on @{channel}. This channel may be private, "

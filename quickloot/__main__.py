@@ -7,6 +7,8 @@ import os
 import sys
 import time
 from datetime import datetime, timedelta, timezone
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 import requests
@@ -20,20 +22,44 @@ CONFIG_PATH = Path("config.json")
 
 
 def send_telegram(text: str, *, token: str, chat_id: str) -> None:
-    response = requests.post(
-        f"https://api.telegram.org/bot{token}/sendMessage",
-        json={
-            "chat_id": chat_id,
-            "text": text,
-            "parse_mode": "HTML",
-            "disable_web_page_preview": True,
-        },
-        timeout=25,
-    )
-    response.raise_for_status()
-    payload = response.json()
-    if not payload.get("ok"):
-        raise RuntimeError(f"Telegram rejected the message: {payload.get('description', 'unknown error')}")
+    # Do not blindly retry sends: an ambiguous timeout can mean Telegram accepted it.
+    # Never propagate the request URL (which contains the bot token) to logs.
+    try:
+        response = requests.post(
+            f"https://api.telegram.org/bot{token}/sendMessage",
+            json={"chat_id": chat_id, "text": text, "parse_mode": "HTML",
+                  "disable_web_page_preview": True},
+            timeout=(5, 15),
+        )
+        if not response.ok:
+            raise RuntimeError(f"Telegram HTTP {response.status_code}")
+        if not response.json().get("ok"):
+            raise RuntimeError("Telegram rejected the message")
+    except (requests.RequestException, ValueError):
+        raise RuntimeError("Telegram request failed (delivery may be uncertain)") from None
+
+
+def age_seconds(post: DealPost, now: datetime | None = None) -> float | None:
+    if post.published_at is None or post.published_at.tzinfo is None:
+        return None
+    return ((now or datetime.now(timezone.utc)) - post.published_at).total_seconds()
+
+
+def is_fresh(post: DealPost, max_age_seconds: float, now: datetime | None = None) -> bool:
+    age = age_seconds(post, now)
+    return age is not None and -60 <= age <= max_age_seconds
+
+
+def recent_hashes(hashes: dict, now: datetime, hours: float) -> dict:
+    result = {}
+    for key, value in hashes.items():
+        try:
+            when = datetime.fromisoformat(value)
+            if when.tzinfo is not None and now - timedelta(hours=hours) <= when <= now:
+                result[key] = value
+        except (ValueError, TypeError):
+            pass
+    return result
 
 
 def render_alert(post: DealPost, category: str) -> str:
@@ -49,10 +75,11 @@ def render_alert(post: DealPost, category: str) -> str:
         "",
         body,
         "",
+        f"Posted: {post.published_at.astimezone(ZoneInfo('Asia/Kolkata')).strftime('%d %b, %I:%M %p IST')} | Age: {max(0, int(age_seconds(post) or 0)) // 60}m {max(0, int(age_seconds(post) or 0)) % 60}s" if post.published_at and post.published_at.tzinfo else "Posted: unknown",
         "📍 Price and stock depend on your delivery PIN code.",
     ]
     if post.offer_url:
-        parts.append(f'🛒 <a href="{html.escape(post.offer_url, quote=True)}">Open offer</a>')
+        parts.append(f'🛒 <a href="{html.escape(post.offer_url, quote=True)}">Offer link (unverified)</a>')
     parts.append(f'🔗 <a href="{html.escape(post.post_url, quote=True)}">Original post</a>')
     return "\n".join(parts)
 
@@ -89,27 +116,36 @@ def main() -> int:
     state = load_state()
     started = state["initialized"]
     seen = state["seen"]
-    hashes = state["sent_hashes"]
     now = datetime.now(timezone.utc)
-    cutoff = now - timedelta(hours=float(config.get("max_post_age_hours", 6)))
+    hashes = recent_hashes(state["sent_hashes"], now, float(config.get("duplicate_window_hours", 24)))
+    state["sent_hashes"] = hashes
+    max_age_seconds = 3600 * float(config.get("max_post_age_hours", 0.25))
+    if not 0 < max_age_seconds <= 3600:
+        print("Invalid max_post_age_hours: expected >0 and <=1", file=sys.stderr)
+        return 2
+    print(f"SCAN_START {now.isoformat()} max_age_seconds={max_age_seconds:g}")
     city = str(config.get("preferred_city", "Mumbai"))
     max_alerts = max(1, int(config.get("max_alerts_per_run", 12)))
     collected: list[DealPost] = []
     errors: list[str] = []
-    for channel in channels:
-        try:
-            posts = fetch_channel(channel)
-            collected.extend(posts)
-            print(f"@{channel}: {len(posts)} messages fetched")
-        except (requests.RequestException, ValueError) as exc:
-            errors.append(f"@{channel}: {exc}")
-            print(f"WARNING: {errors[-1]}", file=sys.stderr)
+    with ThreadPoolExecutor(max_workers=min(4, len(channels))) as pool:
+        futures = {pool.submit(fetch_channel, channel): channel for channel in channels}
+        for future in as_completed(futures):
+            channel = futures[future]
+            try:
+                posts = future.result()
+                collected.extend(posts)
+                newest = max((p.published_at for p in posts if p.published_at and p.published_at.tzinfo), default=None)
+                print(f"@{channel}: {len(posts)} messages fetched; newest={newest.isoformat() if newest else 'unknown'}")
+            except (requests.RequestException, ValueError) as exc:
+                errors.append(channel)
+                print(f"WARNING: @{channel}: {type(exc).__name__}", file=sys.stderr)
 
     if not collected:
         print("No source available, keeping existing state unchanged.", file=sys.stderr)
         return 1
 
-    collected.sort(key=lambda post: post.published_at or datetime.min.replace(tzinfo=timezone.utc))
+    collected.sort(key=lambda post: post.published_at.timestamp() if post.published_at and post.published_at.tzinfo else float("-inf"), reverse=True)
 
     # First run is intentionally quiet: existing deals may be old/expired.
     if not started and not args.send_existing and not args.dry_run:
@@ -118,23 +154,35 @@ def main() -> int:
         state["initialized"] = True
         save_state(state)
         print(f"First run: saved {len(collected)} existing posts, no historical alerts sent.")
-        return 0
+        return 1 if errors else 0
 
     sent = 0
     matches = 0
     skipped = 0
     failed = 0
+    stale = 0
+    unknown_time = 0
+    already_seen = 0
     for post in collected:
         if post.post_id in seen and not args.dry_run:
+            already_seen += 1
             continue
-        if post.published_at and post.published_at < cutoff:
-            if not args.dry_run:
-                seen[post.post_id] = now_iso()
+        if not is_fresh(post, max_age_seconds):
+            age = age_seconds(post)
+            if age is None:
+                unknown_time += 1
+            else:
+                stale += 1
+                print(f"SKIP_TIME {post.post_url} age_seconds={age:.0f}")
+                if not args.dry_run and age > max_age_seconds:
+                    seen[post.post_id] = now_iso()
             skipped += 1
             continue
 
-        category = classify(post.text, preferred_city=city).category
+        decision = classify(post.text, preferred_city=city)
+        category = decision.category
         if not category:
+            print(f"SKIP_FILTER {post.post_url} reason={decision.reason}")
             if not args.dry_run:
                 seen[post.post_id] = now_iso()
             skipped += 1
@@ -155,22 +203,27 @@ def main() -> int:
             # Leave extra matches unseen so the next execution can deliver them.
             continue
 
+        if not is_fresh(post, max_age_seconds):
+            stale += 1
+            skipped += 1
+            continue
         try:
             send_telegram(render_alert(post, category), token=token, chat_id=chat_id)
-            print(f"SENT [{category}] {post.post_url}")
+            print(f"SENT [{category}] {post.post_url} published={post.published_at.isoformat()} sent={now_iso()} age_seconds={age_seconds(post):.1f}")
             seen[post.post_id] = now_iso()
             hashes[key] = now_iso()
             sent += 1
+            save_state(state)
             time.sleep(0.4)
         except (requests.RequestException, ValueError, RuntimeError) as exc:
-            print(f"ERROR sending {post.post_url}: {exc}", file=sys.stderr)
+            print(f"ERROR sending {post.post_url}: {type(exc).__name__}", file=sys.stderr)
             failed += 1
 
     if not args.dry_run:
         state["initialized"] = True
         save_state(state)
-    print(f"Summary: qualifying={matches}, sent={sent}, skipped={skipped}, errors={failed}, source_errors={len(errors)}")
-    return 1 if failed else 0
+    print(f"Summary: qualifying={matches}, sent={sent}, skipped={skipped}, already_seen={already_seen}, stale={stale}, unknown_time={unknown_time}, errors={failed}, source_errors={len(errors)}")
+    return 1 if failed or errors else 0
 
 
 if __name__ == "__main__":
