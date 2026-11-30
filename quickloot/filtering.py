@@ -3,11 +3,12 @@
 import hashlib
 import re
 from dataclasses import dataclass
+from quickloot.location import assess_location
 
 # Everyday consumables rather than appliances or all shopping categories.
 FOOD = (
-    "cake", "ice cream", "icecream", "kulfi", "brownie", "chocolate", "cocoa",
-    "biscuit", "cookie", "chips", "nachos", "namkeen", "snack", "wafer", "popcorn",
+    "cake", "ice cream", "icecream", "kulfi", "brownie", "brownies", "chocolate", "chocolates", "cocoa",
+    "biscuit", "biscuits", "cookie", "cookies", "chips", "nachos", "namkeen", "snack", "wafer", "popcorn",
     "candy", "sweet", "mithai", "laddu", "ladoo", "barfi", "rasgulla",
     "pastry", "bakery", "bread", "bun", "donut", "croissant", "pizza",
     "burger", "biryani", "momos", "roll", "sandwich", "pasta", "noodles",
@@ -15,7 +16,7 @@ FOOD = (
     "curd", "paneer", "cheese", "butter", "milk", "milkshake", "lassi",
     "juice", "soft drink", "soda", "cola", "coffee", "tea", "energy drink",
     "protein ball", "protein bar", "mojito", "granola bar", "energy bar", "icecream cake",
-    "fruit juice", "breakfast cereal", "cornflakes", "corn flakes",
+    "fruit juice", "aam panna", "thums up", "soft drinks", "breakfast cereal", "cornflakes", "corn flakes",
     "dry fruit", "cashew", "almond", "pistachio", "peanut", "cranberry"
 )
 GROCERIES = (
@@ -26,17 +27,17 @@ GROCERIES = (
     "chili", "oats", "quaker", "vegetable", "fruit", "apple", "banana",
     "mango", "onion", "tomato", "potato", "garlic", "ginger", "egg", "eggs",
     "chicken", "fish", "meat", "bread", "milk", "curd", "paneer",
-    "honey", "jam", "pickle", "sauce", "ketchup", "noodles", "pasta",
+    "honey", "jam", "mayonnaise", "hing", "idli dosa batter", "pickle", "sauce", "ketchup", "noodles", "pasta",
     "chocolate spread", "peanut butter", "chyawanprash", "aashirvaad"
 )
 HOUSEHOLD = (
     "detergent", "washing powder", "washing liquid", "fabric softener",
     "dishwash", "dish wash", "dishwashing", "soap", "handwash", "hand wash",
-    "body wash", "shampoo", "conditioner", "toothpaste", "toothbrush",
+    "body wash", "body lotion", "shampoo", "conditioner", "toothpaste", "toothbrush",
     "mouthwash", "face wash", "sanitizer", "sanitiser", "disinfectant",
     "floor cleaner", "toilet cleaner", "surface cleaner", "phenyl",
     "garbage bag", "trash bag", "tissue", "toilet paper", "paper towel",
-    "wet wipes", "baby wipes", "diaper", "sanitary pad", "period pad",
+    "wet wipes", "baby wipes", "diaper", "diapers", "sanitary pad", "period pad",
     "laundry", "cleaning spray", "scrub pad", "sponge", "mosquito repellent",
     "insect repellent", "air freshener", "deodorant", "shaving cream",
     "razor", "cotton buds", "napkin"
@@ -52,7 +53,7 @@ BLOCKED_PRODUCTS = (
     "smartwatch", "smart watch", "camera", "speaker", "printer",
     "vacuum cleaner", "robot vacuum", "ceiling fan", "air cooler",
     "air conditioner", "ac 1.5 ton", "water heater", "geyser",
-    "furniture", "mattress", "sofa", "wardrobe", "curtain", "bedsheet",
+    "furniture", "mattress", "sofa", "stationery", "stationary", "cookware", "toy", "toys", "wardrobe", "curtain", "bedsheet",
     "bedsheets", "bed sheet", "shoe", "sneaker", "jeans", "trouser",
     "shirt", "t-shirt", "tshirt", "jacket", "saree", "kurta", "handbag",
     "backpack", "luggage", "suitcase", "gold coin", "silver coin",
@@ -61,10 +62,10 @@ BLOCKED_PRODUCTS = (
     "gift card", "recharge", "mobile data", "upi cashback",
     "insurance", "flight ticket", "hotel booking"
 )
-FOOD_DELIVERY = ("swiggy", "zomato", "eatsure", "domino", "pizza hut")
+FOOD_DELIVERY = ("swiggy", "zomato", "eatsure", "domino", "dominos", "pizza hut", "eatclub", "magicpin")
 GROCERY_PLATFORMS = (
     "instamart", "blinkit", "zepto", "bigbasket", "big basket", "jiomart",
-    "jio mart", "dmart", "amazon fresh", "flipkart minutes"
+    "jio mart", "dmart", "d mart", "amazon fresh", "flipkart minutes"
 )
 DEAL_PHRASES = (
     "loot", "offer", "deal", "discount", "coupon", "promo code", "use code",
@@ -95,10 +96,19 @@ def classify(text: str, preferred_city: str = "Mumbai") -> Classification:
 
     if not t:
         return Classification(None, "empty")
-    if _contains(t, ("sold out", "expired", "deal over", "offer ended", "out of stock")):
+    if (_contains(t, ("sold out", "expired", "deal over", "offer ended", "out of stock", "over now", "loot over"))
+            or re.search(r"(?:❌\s*over\b|\bover\s*❌|^\W*over\s*[:!-])", t)):
         return Classification(None, "unavailable or expired")
     if _contains(t, BLOCKED_PRODUCTS):
         return Classification(None, "excluded non-consumable product")
+
+    # Direct classification calls can use the same default Navi Mumbai policy.
+    # The scanner passes an empty city after applying its configurable policy.
+    if preferred_city.strip().casefold() in {"navi mumbai", "new mumbai"}:
+        location = assess_location(text)
+        if not location.allowed:
+            return Classification(None, location.reason)
+        preferred_city = ""
 
     # Skip posts explicitly exclusive to another city. "Check yours" is not
     # treated as an exclusive claim because availability might vary by PIN.
@@ -129,12 +139,12 @@ def classify(text: str, preferred_city: str = "Mumbai") -> Classification:
 
     # Only restaurant/order-wide offers, not all products on Swiggy.
     if _contains(t, FOOD_DELIVERY) and not _contains(t, ("instamart",)):
-        if _contains(t, ("food", "restaurant", "order", "meal", "dineout", "delivery")):
+        if _contains(t, ("food", "restaurant", "order", "orders", "meal", "dineout", "delivery", "restaurants")):
             return Classification("Food delivery", "food-order offer")
 
     # Genuine cart-wide coupons at grocery apps qualify without item names.
     if _contains(t, GROCERY_PLATFORMS) and _contains(
-        t, ("cart", "order above", "minimum order", "entire order", "all groceries", "flat off", "coupon")
+        t, ("cart", "order above", "minimum order", "entire order", "all groceries", "grocery orders", "flat off", "coupon")
     ):
         return Classification("Groceries", "grocery cart offer")
 

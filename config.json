@@ -1,10 +1,30 @@
 {
   "channels": [
     "dealztrendz",
-    "growdealzlootoffers"
+    "growdealzlootoffers",
+    "swiggyLoots",
+    "FoodJunction",
+    "jiomart_loots"
   ],
-  "preferred_city": "Mumbai",
+  "preferred_city": "Navi Mumbai",
   "max_post_age_hours": 0.25,
   "max_alerts_per_run": 12,
-  "duplicate_window_hours": 24
+  "duplicate_window_hours": 24,
+  "preferred_pincodes": [
+    "400614",
+    "400701",
+    "400703",
+    "400705",
+    "400706",
+    "400708",
+    "400709",
+    "400710",
+    "410206",
+    "410208",
+    "410209",
+    "410210",
+    "410218"
+  ],
+  "allow_unknown_location": true,
+  "strict_location": true
 }

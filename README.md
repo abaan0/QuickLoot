@@ -1,12 +1,12 @@
-# QuickLoot 2.0 | Fast food, grocery and household alerts
+# QuickLoot 2.1 | Navi Mumbai food, grocery and household alerts
 
-QuickLoot reads recent public Telegram channel previews, filters out unrelated products, and sends relevant deals to your personal Telegram chat. This is a reliability upgrade of the original Python project, not a retailer stock checker.
+QuickLoot reads recent public Telegram channel previews, filters out unrelated products, and sends relevant deals to your personal Telegram chat. This includes the 2.0 reliability upgrade and a Navi Mumbai-first location policy, not a retailer stock checker.
 
 ## Upgrade an existing installation
 
 1. Clone or pull the latest `main` branch. Copy the upgrade files into the repository root, replacing matching files. **Keep `state/seen.json` and your GitHub Actions secrets.** The upgrade archive intentionally excludes the state file.
-2. Commit and push the update to `main`. The old native cron schedule is removed in `deal-alerts.yml`; the manual workflow remains available. A separate test workflow runs on source changes.
-3. In Actions > QuickLoot food & grocery alerts > Run workflow, tick `test_alert` and verify Telegram delivery. Next run with only `dry_run` ticked to verify both sources; this does not write state or send notifications. Zero fresh deals is a valid result. Then activate the external scheduler below.
+2. Commit and push the update to `main`. The old native cron schedule remains removed in `deal-alerts.yml`; the manual workflow remains available. A separate test workflow runs on source changes. If the external cron is already configured, keep its URL, token and schedule unchanged. You may briefly pause it during an update to avoid competing state commits.
+3. In Actions > QuickLoot food & grocery alerts > Run workflow, tick `test_alert` and verify Telegram delivery. Next run with only `dry_run` ticked to verify the configured sources; this does not write state or send notifications. Zero fresh deals is a valid result. Then activate the external scheduler below.
 
 ## External scheduler (cron-job.org)
 
@@ -24,7 +24,7 @@ The GitHub native schedule was observed to run many hours apart. The external sc
 
 Request body: `{"ref":"main"}`. GitHub defaults both workflow inputs to false. Do not put the token in the URL, GitHub source, a screenshot or chat. The scheduler stores the token in its request configuration; turn off saved responses if not needed. Enable failure notifications if available.
 3. Test the job. HTTP 200 with a workflow ID means the request was accepted (older API versions may return 204). Open GitHub Actions to verify an actual `workflow_dispatch` run succeeded. A successful scheduler request alone does not prove a successful scan.
-4. Enable the job and check at least 3 consecutive executions, then check again after a day. Look for `SCAN_START`, both source counts, `source_errors=0`, and `SENT ... age_seconds=...` for new offers. Aim for typical scan gaps around 5 minutes and alert age under 5–10 minutes; 15 minutes is the maximum age at send initiation. If dispatches queue for hours or public previews remain stale, move production scanning to an always-on worker rather than increasing expiry. Renew or revoke the access token before/after expiry as appropriate.
+4. Enable the job and check at least 3 consecutive executions, then check again after a day. Look for `SCAN_START`, each source count, `source_errors=0`, and `SENT ... age_seconds=...` for new offers. Aim for typical scan gaps around 5 minutes and alert age under 5–10 minutes; 15 minutes is the maximum age at send initiation. If dispatches queue for hours or public previews remain stale, move production scanning to an always-on worker rather than increasing expiry. Renew or revoke the access token before/after expiry as appropriate.
 
 ## Fresh installation
 
@@ -34,7 +34,29 @@ Create a public repo (standard hosted Actions are generally free for public repo
 
 `config.json` controls channels, preferred city, maximum post age (0.25 hours = 15 minutes), maximum alerts per scan, and identical-text duplicate suppression window (24 hours). The scanner prioritizes newest posts, skips missing or implausible timestamps, retries transient source fetch failures once, scans channels concurrently, and records age in logs and notifications. Identical text can still collide across retailers if the retailer is not included in the message. A new post can qualify again after the duplicate window.
 
-Categories: food/snacks, groceries, household consumables, and food-order coupons. Appliances, electronics, clothing, etc. remain excluded. Card payment offers for eligible products are no longer blocked just because a credit or debit card is mentioned. City matching remains approximate; an offer link is unverified and local availability may differ.
+Categories: food/snacks, groceries, household consumables, and food-order coupons. Appliances, electronics, clothing, etc. remain excluded. Card payment offers for eligible products are no longer blocked just because a credit or debit card is mentioned. Location matching remains approximate; an offer link is unverified and local availability may differ.
+
+## Navi Mumbai-first location policy (2.1)
+
+- `preferred_city`: `Navi Mumbai` enables the new location filter. Other values retain the previous city filter.
+- `preferred_pincodes`: starter list of 13 **regional** PIN codes, not your personal PIN. Add/remove public area PINs as needed. A PIN outside this list is skipped in strict mode; the list is not exhaustive. Do not put a personal address in the public repository.
+- `strict_location`: `true` skips posts that report only other-city availability or nonmatching PINs, even if they say "check yours". This deliberately trades some potentially useful alerts for higher relevance. Explicit local exclusions are always blocked.
+- `allow_unknown_location`: `true` sends matching product deals with no location evidence and broad Mumbai-region reports, clearly labeled unverified. Set `false` to require local or nationwide evidence; this may miss deals posted without location details.
+- Local reports rank first, then nationwide, then broad Mumbai and unknown. Within each rank the newest posts come first. The 15-minute freshness limit, product filter, duplicate state and scheduler remain unchanged. `SKIP_LOCATION` and `location_blocked` appear in scan logs. A local mention is not actual stock verification. Location evidence is text-only and heuristic; screenshots without readable captions cannot be classified.
+
+### Sources
+
+The two existing channels remain configured. Three additional public preview feeds are enabled on trial because their visible posts include food/grocery promotions:
+
+| Channel | Focus |
+| --- | --- |
+| [DealzTrendz](https://t.me/s/dealztrendz) | Existing mixed flash deals |
+| [GrowDealz](https://t.me/s/growdealzlootoffers) | Existing mixed deals |
+| [SwiggyLoots](https://t.me/s/swiggyLoots) | Quick commerce, snacks, food delivery |
+| [FoodJunction](https://t.me/s/FoodJunction) | Food/grocery coupons across several retailers |
+| [JioMart Loots](https://t.me/s/jiomart_loots) | Grocery and JioMart offers |
+
+These previews were inspected for relevant content, not measured for real-time freshness or local stock. They can contain old or unrelated deals. The filter rejects explicitly expired markers (including common ❌Over❌ markers), irrelevant products and stale timestamps. Review the first production dry-run logs to ensure all five previews are reachable from the GitHub runner; remove a failing source from `config.json` if it is persistently inaccessible. New sources do not require separate credentials. No verified dedicated Navi Mumbai-only source was identified. Cross-channel deduplication still uses normalized exact text and will not catch every rewritten repost.
 
 ## Local tests / dry run (Windows)
 

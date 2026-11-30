@@ -15,6 +15,7 @@ import requests
 from dotenv import load_dotenv
 
 from quickloot.filtering import classify, fingerprint
+from quickloot.location import assess_location, LocationDecision
 from quickloot.sources import DealPost, fetch_channel
 from quickloot.state import load_state, now_iso, save_state
 
@@ -62,7 +63,7 @@ def recent_hashes(hashes: dict, now: datetime, hours: float) -> dict:
     return result
 
 
-def render_alert(post: DealPost, category: str) -> str:
+def render_alert(post: DealPost, category: str, location: LocationDecision | None = None) -> str:
     # Use the original posted words instead of inventing a discount or price.
     snippet = post.text[:1100]
     if len(post.text) > 1100:
@@ -76,7 +77,7 @@ def render_alert(post: DealPost, category: str) -> str:
         body,
         "",
         f"Posted: {post.published_at.astimezone(ZoneInfo('Asia/Kolkata')).strftime('%d %b, %I:%M %p IST')} | Age: {max(0, int(age_seconds(post) or 0)) // 60}m {max(0, int(age_seconds(post) or 0)) % 60}s" if post.published_at and post.published_at.tzinfo else "Posted: unknown",
-        "📍 Price and stock depend on your delivery PIN code.",
+        "📍 " + html.escape(location.label) if location else "📍 Price and stock depend on your delivery PIN code.",
     ]
     if post.offer_url:
         parts.append(f'🛒 <a href="{html.escape(post.offer_url, quote=True)}">Offer link (unverified)</a>')
@@ -125,6 +126,10 @@ def main() -> int:
         return 2
     print(f"SCAN_START {now.isoformat()} max_age_seconds={max_age_seconds:g}")
     city = str(config.get("preferred_city", "Mumbai"))
+    local_mode = city.casefold().strip() in {"navi mumbai", "new mumbai"}
+    location_options = {"preferred_pincodes": config.get("preferred_pincodes"),
+                        "strict": config.get("strict_location", True),
+                        "allow_unknown": config.get("allow_unknown_location", True)}
     max_alerts = max(1, int(config.get("max_alerts_per_run", 12)))
     collected: list[DealPost] = []
     errors: list[str] = []
@@ -145,7 +150,8 @@ def main() -> int:
         print("No source available, keeping existing state unchanged.", file=sys.stderr)
         return 1
 
-    collected.sort(key=lambda post: post.published_at.timestamp() if post.published_at and post.published_at.tzinfo else float("-inf"), reverse=True)
+    locations = {p.post_id: assess_location(p.text, **location_options) for p in collected} if local_mode else {}
+    collected.sort(key=lambda post: (locations[post.post_id].rank if local_mode else 0, post.published_at.timestamp() if post.published_at and post.published_at.tzinfo else float("-inf")), reverse=True)
 
     # First run is intentionally quiet: existing deals may be old/expired.
     if not started and not args.send_existing and not args.dry_run:
@@ -163,6 +169,7 @@ def main() -> int:
     stale = 0
     unknown_time = 0
     already_seen = 0
+    location_blocked = 0
     for post in collected:
         if post.post_id in seen and not args.dry_run:
             already_seen += 1
@@ -179,7 +186,15 @@ def main() -> int:
             skipped += 1
             continue
 
-        decision = classify(post.text, preferred_city=city)
+        location = locations.get(post.post_id)
+        if location is not None and not location.allowed:
+            print(f"SKIP_LOCATION {post.post_url} reason={location.reason}")
+            location_blocked += 1
+            skipped += 1
+            if not args.dry_run:
+                seen[post.post_id] = now_iso()
+            continue
+        decision = classify(post.text, preferred_city="" if local_mode else city)
         category = decision.category
         if not category:
             print(f"SKIP_FILTER {post.post_url} reason={decision.reason}")
@@ -196,7 +211,7 @@ def main() -> int:
             continue
 
         if args.dry_run:
-            print(f"\nMATCH [{category}] {post.post_url}\n{post.text[:220]}")
+            print(f"\nMATCH [{category}] {post.post_url} location={location.status if location else 'legacy'}\n{post.text[:220]}")
             continue
 
         if sent >= max_alerts:
@@ -208,8 +223,8 @@ def main() -> int:
             skipped += 1
             continue
         try:
-            send_telegram(render_alert(post, category), token=token, chat_id=chat_id)
-            print(f"SENT [{category}] {post.post_url} published={post.published_at.isoformat()} sent={now_iso()} age_seconds={age_seconds(post):.1f}")
+            send_telegram(render_alert(post, category, location), token=token, chat_id=chat_id)
+            print(f"SENT [{category}] {post.post_url} published={post.published_at.isoformat()} sent={now_iso()} age_seconds={age_seconds(post):.1f} location={location.status if location else 'legacy'}")
             seen[post.post_id] = now_iso()
             hashes[key] = now_iso()
             sent += 1
@@ -222,7 +237,7 @@ def main() -> int:
     if not args.dry_run:
         state["initialized"] = True
         save_state(state)
-    print(f"Summary: qualifying={matches}, sent={sent}, skipped={skipped}, already_seen={already_seen}, stale={stale}, unknown_time={unknown_time}, errors={failed}, source_errors={len(errors)}")
+    print(f"Summary: qualifying={matches}, sent={sent}, skipped={skipped}, already_seen={already_seen}, location_blocked={location_blocked}, stale={stale}, unknown_time={unknown_time}, errors={failed}, source_errors={len(errors)}")
     return 1 if failed or errors else 0
 
 
