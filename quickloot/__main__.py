@@ -17,7 +17,7 @@ from dotenv import load_dotenv
 from quickloot.filtering import classify, fingerprint
 from quickloot.location import assess_location, LocationDecision
 from quickloot.sources import DealPost, fetch_channel
-from quickloot.state import load_state, now_iso, save_state
+from quickloot.state import load_state, now_iso, save_state, migrate_state, StateStorageError
 
 CONFIG_PATH = Path("config.json")
 
@@ -90,9 +90,15 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true", help="Show matching offers without sending or writing state")
     parser.add_argument("--test-alert", action="store_true", help="Send a Telegram connectivity test")
     parser.add_argument("--send-existing", action="store_true", help="Alert on recent posts on initial setup")
+    parser.add_argument("--migrate-state", action="store_true", help="Copy existing JSON history to Redis once, without sending alerts")
     args = parser.parse_args()
 
     load_dotenv()
+    if args.migrate_state:
+        if args.test_alert or args.dry_run or args.send_existing:
+            parser.error("--migrate-state must be used alone")
+        migrate_state()
+        return 0
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
     chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
     if (args.test_alert or not args.dry_run) and (not token or not chat_id):
@@ -242,4 +248,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except StateStorageError as exc:
+        print(f"STATE_ERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from None

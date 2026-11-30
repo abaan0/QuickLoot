@@ -1,12 +1,18 @@
-# QuickLoot 2.1 | Navi Mumbai food, grocery and household alerts
+# QuickLoot 2.2 | Navi Mumbai food, grocery and household alerts
 
 QuickLoot reads recent public Telegram channel previews, filters out unrelated products, and sends relevant deals to your personal Telegram chat. This includes the 2.0 reliability upgrade and a Navi Mumbai-first location policy, not a retailer stock checker.
 
-## Upgrade an existing installation
+## Upgrade an existing installation to 2.2 (Redis)
 
-1. Clone or pull the latest `main` branch. Copy the upgrade files into the repository root, replacing matching files. **Keep `state/seen.json` and your GitHub Actions secrets.** The upgrade archive intentionally excludes the state file.
-2. Commit and push the update to `main`. The old native cron schedule remains removed in `deal-alerts.yml`; the manual workflow remains available. A separate test workflow runs on source changes. If the external cron is already configured, keep its URL, token and schedule unchanged. You may briefly pause it during an update to avoid competing state commits.
-3. In Actions > QuickLoot food & grocery alerts > Run workflow, tick `test_alert` and verify Telegram delivery. Next run with only `dry_run` ticked to verify the configured sources; this does not write state or send notifications. Zero fresh deals is a valid result. Then activate the external scheduler below.
+Production deal history is now stored in Upstash Redis under `quickloot:v2:state`. GitHub Actions has read-only contents permission and no longer creates commits. The existing `state/seen.json` is retained as a frozen migration snapshot, not updated by production.
+
+1. Pause the cron-job.org job; let all old scanner jobs finish. Pull current main to capture the latest state snapshot.
+2. Create an Upstash Redis database at https://console.upstash.com/ on the free plan if available. Prefer a dedicated database; if reusing an existing Upstash database, the QuickLoot key is separate but credentials and quota are shared. Do not use the read-only token. Do not enable eviction for this history key. Add repository Actions secrets `UPSTASH_REDIS_REST_URL` (HTTPS REST endpoint) and `UPSTASH_REDIS_REST_TOKEN` (write-capable REST token). Never put these values in the repo or cron job.
+3. Copy the update files into the existing repository, keeping `state/seen.json`, commit and push. Verify tests pass. Do not resume cron yet.
+4. In Actions > QuickLoot food & grocery alerts > Run workflow, select **only** `migrate_state`. This copies the latest committed JSON history to Redis, verifies the result, and sends no alerts. `STATE_MIGRATION verified` or `already initialized` confirms success. Repeating migration never overwrites existing Redis history.
+5. Run with **only** `dry_run` checked. Look for `STATE_LOADED backend=redis` and source counts. Run once normally (all boxes unchecked); look for `STATE_SAVED backend=redis`. Verify the main commit does not change as the scan completes. Then re-enable cron with its existing URL, token and five-minute schedule.
+
+A missing key, invalid credentials, invalid data or failed write stops the scan instead of silently reverting to local history. A Telegram send followed by a failed Redis write can still lead to a repeat when the service recovers; exact-once delivery is not guaranteed. Do not run a separate local production scanner against the same Redis key concurrently: GitHub workflow concurrency serializes only GitHub jobs. If history is lost, recover a current backup before intentionally migrating the older Git snapshot.
 
 ## External scheduler (cron-job.org)
 
@@ -22,13 +28,13 @@ The GitHub native schedule was observed to run many hours apart. The external sc
 | Content-Type | application/json |
 | X-GitHub-Api-Version | 2026-03-10 |
 
-Request body: `{"ref":"main"}`. GitHub defaults both workflow inputs to false. Do not put the token in the URL, GitHub source, a screenshot or chat. The scheduler stores the token in its request configuration; turn off saved responses if not needed. Enable failure notifications if available.
+Request body: `{"ref":"main"}`. GitHub defaults all workflow inputs to false. Do not put the token in the URL, GitHub source, a screenshot or chat. The scheduler stores the token in its request configuration; turn off saved responses if not needed. Enable failure notifications if available.
 3. Test the job. HTTP 200 with a workflow ID means the request was accepted (older API versions may return 204). Open GitHub Actions to verify an actual `workflow_dispatch` run succeeded. A successful scheduler request alone does not prove a successful scan.
 4. Enable the job and check at least 3 consecutive executions, then check again after a day. Look for `SCAN_START`, each source count, `source_errors=0`, and `SENT ... age_seconds=...` for new offers. Aim for typical scan gaps around 5 minutes and alert age under 5–10 minutes; 15 minutes is the maximum age at send initiation. If dispatches queue for hours or public previews remain stale, move production scanning to an always-on worker rather than increasing expiry. Renew or revoke the access token before/after expiry as appropriate.
 
 ## Fresh installation
 
-Create a public repo (standard hosted Actions are generally free for public repos), copy the project, and include `state/seen.json` from the original installation or create it with `{"version":1,"initialized":false,"seen":{},"sent_hashes":{}}`. Add `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` to Settings > Secrets and variables > Actions. Start the bot chat first. The first normal scan initializes the state without sending historical posts. Use the external scheduler setup above.
+Create a public repo (standard hosted Actions are generally free for public repos), copy the project, and include `state/seen.json` from the original installation or create it with `{"version":1,"initialized":false,"seen":{},"sent_hashes":{}}`. Add `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` to Settings > Secrets and variables > Actions. Start the bot chat first. Configure Redis secrets and run the migration step described above, then run the scanner once. The first normal scan initializes an empty migrated state without sending historical posts. Use the external scheduler setup above.
 
 ## Settings
 
@@ -75,5 +81,5 @@ For actual sends, create a private `.env` from `.env.example` or use the GitHub 
 - External dispatch does not eliminate GitHub runner queues. Verify intervals before declaring latency fixed. It is not a live Telegram listener.
 - Public preview pages can be cached, incomplete or unavailable. Only the latest visible page is read; no catch-up pagination or image OCR is included. Posts without timestamps or readable captions will not be sent.
 - No live retailer stock, price or PIN-code verification. No X integration, commands, dashboard, AI or discount scoring in this release.
-- State is saved atomically after each successful send and pushed at the end of the workflow. A runner crash or failed Git push after a send can still cause a duplicate; ambiguous Telegram delivery failures can also lead to repeats. Persistent database/outbox is a future improvement.
+- Production state is saved in Redis after each successful send and at the end of a normal scan. There are no runtime Git commits. A failed Redis write or a runner crash after a successful Telegram send can still cause a duplicate; ambiguous Telegram delivery failures can also lead to repeats. Local development defaults to JSON; keep local changes to the frozen migration snapshot out of commits.
 - Do not share the repository PAT, bot token, chat ID or session credentials. The cron scheduler only needs its limited GitHub PAT, not Telegram credentials.
