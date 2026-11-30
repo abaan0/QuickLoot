@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#202020">
+<meta name="referrer" content="no-referrer">
+<title>Screenshot Vault | Copilot</title>
+<link rel="icon" type="image/svg+xml" href="./favicon.svg">
+<style>
+:root{color-scheme:dark;font-family:"Segoe UI Variable","Segoe UI",system-ui,sans-serif;--bg:#202020;--edge:#414141;--muted:#adadad;--white:#f6f6f6;--blue:#bdc9ff}*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--white);min-height:100dvh}main{max-width:1100px;margin:auto;padding:18px 25px 45px}header{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--edge);padding:3px 0 21px}.brand{display:flex;align-items:center;gap:12px}.mark{display:grid;place-items:center;width:34px;height:34px;border-radius:12px;background:linear-gradient(120deg,#6686e8,#bd8ccf);font-size:22px}.brand small{display:block;color:var(--muted);font-size:11px;margin-top:2px}h1{font-size:clamp(25px,4vw,32px);margin:31px 0 9px;letter-spacing:-.5px}p{line-height:1.6;font-size:13px;color:var(--muted)}a{color:var(--blue);text-decoration:none}button,input{font:inherit}button{border:1px solid #5b5b5b;color:#e8e8e8;background:#343434;border-radius:10px;padding:11px 17px;font-size:13px;font-weight:550;cursor:pointer}button:hover{background:#484848}button:disabled{opacity:.5;cursor:default}button.primary{background:#e8e8e8;color:#202020;border-color:#e8e8e8}.danger{color:#ffbdbd;border-color:#694b4b}button[aria-pressed=true]{color:#fff;border-color:#aeb9eb;background:#3d4359}.slots,.actions{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}.card{background:#262626;border:1px solid var(--edge);border-radius:17px;padding:20px;margin-top:20px}input[type=password]{width:100%;border:1px solid #4b4b4b;color:#f3f3f3;background:#1d1d1d;border-radius:10px;padding:12px;margin:8px 0}.preview{min-height:200px;display:grid;place-items:center;border:1px dashed #666;border-radius:12px;padding:12px;overflow:hidden;background:#1d1d1d}.preview img{display:block;max-width:100%;max-height:65vh;object-fit:contain}.preview.drag{border-color:var(--blue);background:#303447}#meta,#status{overflow-wrap:anywhere;font-size:12px}#status{min-height:24px}.bad{color:#ffa2a2}.good{color:#88d8ac}.note{font-size:11px}.tabs{display:flex;gap:18px;align-items:center;font-size:13px;margin:20px 0 0}.tabs [aria-current]{color:#fff;border-bottom:2px solid var(--blue);padding-bottom:5px}@media(max-width:640px){main{padding:15px 12px 36px}.card{padding:14px}.actions button{flex:1 1 auto}.slots button{flex:1;padding:9px 5px}}
+
+.image-actions{border-bottom:1px solid var(--edge);padding-bottom:15px}.image-actions button{flex:1 1 auto}.preview img{cursor:zoom-in;-webkit-touch-callout:default;user-select:auto}.viewer{width:min(100%,1100px);max-width:none;max-height:100dvh;margin:auto;padding:16px;border:1px solid var(--edge);border-radius:16px;background:#202020;color:var(--white);overflow:auto}.viewer::backdrop{background:rgba(0,0,0,.86)}.viewer-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}.viewer-head strong{overflow-wrap:anywhere}.viewer img{display:block;width:auto;height:auto;max-width:100%;max-height:74dvh;margin:0 auto;object-fit:contain;-webkit-touch-callout:default;user-select:auto}.viewer .actions{justify-content:center}.viewer #viewerStatus{min-height:20px;text-align:center}.viewer p{text-align:center}@media(max-width:640px){.viewer{width:100%;max-height:100dvh;border-radius:12px;padding:16px 12px max(16px,env(safe-area-inset-bottom))}.viewer img{max-height:65dvh}.viewer .actions button{flex:1 1 auto}.image-actions button{flex:1 1 28%}}
+.gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px;width:100%}.tile{border:1px solid #494949;border-radius:12px;padding:12px;min-width:0;background:#292929}.tile img{display:block;width:100%;height:145px;object-fit:contain;background:#1d1d1d;border-radius:6px}.tile h3{font-size:14px;margin:8px 0 4px}.tile p{margin:0 0 8px;font-size:11px;overflow-wrap:anywhere}.tile .actions{margin:8px 0 0}.tile button{flex:1 1 auto;padding:9px}.tile .copy{width:100%;margin-top:8px}.preview{display:block}.preview #empty{text-align:center;margin:65px 0}.pending{border-style:dashed}@media(max-width:640px){.gallery{grid-template-columns:1fr}.tile img{height:180px}}
+</style>
+</head>
+<body><main>
+<header><div class="brand"><span class="mark">✳</span><div><strong>Code Vault</strong><small>Part of your independent Copilot workspace</small></div></div><a href="/">← Return to chat</a></header>
+<nav class="tabs" aria-label="Vault sections"><a href="./vault.html">Code / text</a><a href="./screenshots.html" aria-current="page">Screenshots</a></nav>
+<h1>Screenshot Vault</h1><p>Up to 10 screenshots per slot. Paste multiple images, upload them, then copy each image separately on your other device.</p>
+<section id="auth" class="card" hidden><form id="login"><label for="password">Vault password</label><input id="password" type="password" autocomplete="current-password" required><button class="primary" id="unlock" type="submit">Unlock Vault</button></form></section>
+<section id="workspace" class="card" hidden>
+<div class="slots" role="group" aria-label="Screenshot slots"><button data-slot="1">Slot 1</button><button data-slot="2">Slot 2</button><button data-slot="3">Slot 3</button><button data-slot="4">Slot 4</button><button data-slot="5">Slot 5</button></div>
+<div class="preview" id="preview"><p id="empty">No screenshots saved. Paste, choose or drop images here.</p><div id="gallery" class="gallery"></div></div>
+<p id="meta"></p><input id="file" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
+<div class="actions"><button id="choose">Add screenshots</button><button id="upload" class="primary">Upload all</button><button id="reload">Load latest</button><button id="discard">Discard pending</button><button id="lock">Lock</button></div>
+<p class="note">Paste screenshots one after another with Ctrl+V, or select multiple files. Upload all saves each separately. On iPhone, copy a screenshot, paste it into your destination app, then return for the next screenshot. PNG, JPG and WebP up to 2.5 MB per image.</p></section>
+<p id="status" role="status" aria-live="polite">Checking Vault session…</p>
+<p class="note">Uses your existing Redis storage. Nothing is sent to Gemini. Only upload images you own or are authorized to transfer to this external service. Delete images when no longer needed.</p>
+<dialog id="viewer" class="viewer" aria-labelledby="viewerTitle">
+<div class="viewer-head"><strong id="viewerTitle">Screenshot</strong><button id="closeViewer" type="button">Close</button></div>
+<img id="viewerImage" alt="Full-size screenshot">
+<div class="actions"><button id="viewerShare" class="primary">Share image</button><button id="viewerCopy">Copy image</button><button id="viewerDownload">Download</button></div>
+<p class="note">On iPhone, touch and hold the image to see available Copy or Share options. You can also use the buttons above.</p>
+<p id="viewerStatus" role="status" aria-live="polite"></p>
+</dialog>
+</main><script src="./screenshot-vault.js?v=1.4.0" defer></script></body></html>
