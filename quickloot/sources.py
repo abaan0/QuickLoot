@@ -4,6 +4,7 @@ Important: the /s/ preview is not an official API and may change, become
 restricted, or omit posts that are images without captions.
 """
 
+import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from urllib.parse import urlparse
@@ -22,6 +23,33 @@ class DealPost:
     post_url: str
     offer_url: str | None
     published_at: datetime | None
+    image_url: str | None = None
+
+
+# Public preview photos are normally CSS backgrounds on photo wrappers.
+# Never use the wrapper href (it points to a post), avatars or link previews.
+PHOTO_URL = re.compile(r"""background-image\s*:\s*url\(\s*(?:'([^']+)'|"([^"]+)"|([^\s)]+))\s*\)""", re.IGNORECASE)
+
+
+def extract_image_url(node) -> str | None:
+    for element in node.select(".tgme_widget_message_photo_wrap"):
+        if element.find_parent(class_="tgme_widget_message_reply") is not None:
+            continue
+        match = PHOTO_URL.search(str(element.get("style", "")))
+        candidates = [next(value for value in match.groups() if value is not None)] if match else []
+        candidates.extend(str(img.get("src", "")) for img in element.select("img[src]"))
+        for candidate in candidates:
+            candidate = candidate.strip()
+            if candidate.startswith("//"):
+                candidate = "https:" + candidate
+            try:
+                parsed = urlparse(candidate)
+                if (parsed.scheme == "https" and parsed.hostname
+                        and not parsed.username and not parsed.password):
+                    return candidate
+            except ValueError:
+                continue
+    return None
 
 
 def parse_preview(html: str, channel: str) -> list[DealPost]:
@@ -79,6 +107,7 @@ def parse_preview(html: str, channel: str) -> list[DealPost]:
                 post_url=f"https://t.me/{post_id}",
                 offer_url=offer_url,
                 published_at=published,
+                image_url=extract_image_url(node),
             )
         )
 
@@ -94,7 +123,7 @@ def fetch_channel(channel: str, session: requests.Session | None = None) -> list
         response = client.get(
             f"https://t.me/s/{channel}",
             timeout=(5, 10),
-            headers={"User-Agent": "Mozilla/5.0 (compatible; QuickLoot/2.0)",
+            headers={"User-Agent": "Mozilla/5.0 (compatible; QuickLoot/2.3)",
                      "Cache-Control": "no-cache", "Pragma": "no-cache"},
         )
         response.raise_for_status()

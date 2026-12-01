@@ -7,6 +7,7 @@ import os
 import sys
 import time
 from datetime import datetime, timedelta, timezone
+from dataclasses import replace
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from zoneinfo import ZoneInfo
 from pathlib import Path
@@ -22,22 +23,53 @@ from quickloot.state import load_state, now_iso, save_state, migrate_state, Stat
 CONFIG_PATH = Path("config.json")
 
 
-def send_telegram(text: str, *, token: str, chat_id: str) -> None:
-    # Do not blindly retry sends: an ambiguous timeout can mean Telegram accepted it.
-    # Never propagate the request URL (which contains the bot token) to logs.
+class TelegramBadRequest(RuntimeError):
+    """A definite API rejection; no message was accepted."""
+
+
+def telegram_request(method: str, payload: dict, *, token: str) -> None:
+    # Avoid retrying ambiguous delivery failures, and never log a bot-token URL.
     try:
         response = requests.post(
-            f"https://api.telegram.org/bot{token}/sendMessage",
-            json={"chat_id": chat_id, "text": text, "parse_mode": "HTML",
-                  "disable_web_page_preview": True},
-            timeout=(5, 15),
+            f"https://api.telegram.org/bot{token}/{method}",
+            json=payload, timeout=(5, 20),
         )
+        if response.status_code == 400 and not response.ok:
+            raise TelegramBadRequest("Telegram HTTP 400")
         if not response.ok:
             raise RuntimeError(f"Telegram HTTP {response.status_code}")
-        if not response.json().get("ok"):
+        result = response.json()
+        if not result.get("ok"):
+            if result.get("error_code") == 400:
+                raise TelegramBadRequest("Telegram rejected the request (400)")
             raise RuntimeError("Telegram rejected the message")
     except (requests.RequestException, ValueError):
         raise RuntimeError("Telegram request failed (delivery may be uncertain)") from None
+
+
+def send_telegram(text: str, *, token: str, chat_id: str,
+                  image_url: str | None = None, photo_caption: str | None = None) -> None:
+    if image_url:
+        caption = photo_caption if photo_caption is not None else text
+        # Count UTF-16 units including markup conservatively, without slicing HTML.
+        if len(caption.encode("utf-16-le")) // 2 <= 1024:
+            try:
+                telegram_request("sendPhoto", {
+                    "chat_id": chat_id, "photo": image_url, "caption": caption,
+                    "parse_mode": "HTML",
+                }, token=token)
+                print("PHOTO_SENT")
+                return
+            except TelegramBadRequest:
+                # A definite rejection permits a safe text fallback. A timeout,
+                # 429, or 5xx is not safe to immediately retry as another message.
+                print("PHOTO_FALLBACK: Telegram rejected photo (400)")
+        else:
+            print("PHOTO_FALLBACK: caption too long")
+    telegram_request("sendMessage", {
+        "chat_id": chat_id, "text": text, "parse_mode": "HTML",
+        "disable_web_page_preview": True,
+    }, token=token)
 
 
 def age_seconds(post: DealPost, now: datetime | None = None) -> float | None:
@@ -63,10 +95,10 @@ def recent_hashes(hashes: dict, now: datetime, hours: float) -> dict:
     return result
 
 
-def render_alert(post: DealPost, category: str, location: LocationDecision | None = None) -> str:
+def render_alert(post: DealPost, category: str, location: LocationDecision | None = None, *, body_limit: int = 1100) -> str:
     # Use the original posted words instead of inventing a discount or price.
-    snippet = post.text[:1100]
-    if len(post.text) > 1100:
+    snippet = post.text[:body_limit]
+    if len(post.text) > body_limit:
         snippet = snippet.rsplit(" ", 1)[0] + "…"
 
     label = html.escape(category)
@@ -83,6 +115,17 @@ def render_alert(post: DealPost, category: str, location: LocationDecision | Non
         parts.append(f'🛒 <a href="{html.escape(post.offer_url, quote=True)}">Offer link (unverified)</a>')
     parts.append(f'🔗 <a href="{html.escape(post.post_url, quote=True)}">Original post</a>')
     return "\n".join(parts)
+
+
+def render_photo_caption(post: DealPost, category: str, location: LocationDecision | None = None) -> str:
+    """Fit the photo caption without cutting HTML tags, entities or source links."""
+    for limit in (1100, 700, 400, 150, 0):
+        for candidate in (post, replace(post, offer_url=None)):
+            caption = render_alert(candidate, category, location, body_limit=limit)
+            if len(caption.encode("utf-16-le")) // 2 <= 1024:
+                return caption
+    # Unusually long metadata: keep the original post link when possible.
+    return render_alert(replace(post, offer_url=None), category, None, body_limit=0)
 
 
 def main() -> int:
@@ -229,7 +272,13 @@ def main() -> int:
             skipped += 1
             continue
         try:
-            send_telegram(render_alert(post, category, location), token=token, chat_id=chat_id)
+            alert = render_alert(post, category, location)
+            if post.image_url:
+                send_telegram(alert, token=token, chat_id=chat_id,
+                              image_url=post.image_url,
+                              photo_caption=render_photo_caption(post, category, location))
+            else:
+                send_telegram(alert, token=token, chat_id=chat_id)
             print(f"SENT [{category}] {post.post_url} published={post.published_at.isoformat()} sent={now_iso()} age_seconds={age_seconds(post):.1f} location={location.status if location else 'legacy'}")
             seen[post.post_id] = now_iso()
             hashes[key] = now_iso()

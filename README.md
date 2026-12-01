@@ -1,6 +1,12 @@
-# QuickLoot 2.2 | Navi Mumbai food, grocery and household alerts
+# QuickLoot 2.3 | Navi Mumbai food, grocery and household alerts
 
 QuickLoot reads recent public Telegram channel previews, filters out unrelated products, and sends relevant deals to your personal Telegram chat. This includes the 2.0 reliability upgrade and a Navi Mumbai-first location policy, not a retailer stock checker.
+
+## Upgrade to 2.3 (source photos)
+
+For an existing working v2.2 installation, replace the files from the 2.3 update, commit and push to `main`. No new secrets, dependencies, Redis migration or scheduler changes are required. Leave `state/seen.json` unchanged.
+
+A matching deal now includes the first attached photo exposed by the Telegram public preview, with the normal alert as its caption (shortened safely if needed). The scanner ignores avatars, reply thumbnails and link preview images. No image-only classification or OCR is added. If no usable photo exists, or Telegram definitively rejects the photo with HTTP 400, the bot sends a normal text alert. Ambiguous network failures do not trigger immediate duplicate sends. `PHOTO_SENT` and `PHOTO_FALLBACK` are logged without credentials. `test_alert` still sends only text; use a normal scan to observe a real photo alert. Photos and reported prices are not local stock verification. Multiple-image albums are limited to the first exposed photo.
 
 ## Upgrade an existing installation to 2.2 (Redis)
 
