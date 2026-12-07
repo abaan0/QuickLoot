@@ -1,0 +1,15 @@
+{
+  "source_adaptive": false,
+  "health_alerts_enabled": true,
+  "source_low_interval_minutes": 10,
+  "source_stale_hours": 6,
+  "ocr_enabled": true,
+  "ocr_budget": 4,
+  "max_images": 3,
+  "quote_max_age_hours": 2,
+  "basket_max_stores": 2,
+  "retailer_poll_minutes": 30,
+  "max_retailer_queries": 3,
+  "commands_enabled": true,
+  "source_scores": {}
+}
