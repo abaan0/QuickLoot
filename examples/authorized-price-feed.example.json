@@ -1,0 +1,15 @@
+{
+  "quotes": [
+    {
+      "product": "Example Butter 500g",
+      "retailer": "Example authorized retailer",
+      "location": "400614",
+      "observed": "2026-12-07T08:00:00Z",
+      "sku": "example-sku-500g",
+      "price": 219,
+      "reference_price": 250,
+      "in_stock": true,
+      "conditions": ""
+    }
+  ]
+}
