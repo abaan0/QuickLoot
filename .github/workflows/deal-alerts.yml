@@ -1,6 +1,5 @@
 name: QuickLoot food & grocery alerts
 
-# Production triggers come from the external scheduler. Manual runs still work.
 on:
   workflow_dispatch:
     inputs:
@@ -9,11 +8,11 @@ on:
         type: boolean
         default: false
       dry_run:
-        description: Preview fresh deals without sending or modifying history
+        description: Preview v3 fresh text deals without sending or modifying history
         type: boolean
         default: false
       migrate_state:
-        description: One-time import of saved Git history into Redis (no alerts)
+        description: One-time import of legacy Git history into Redis (no alerts)
         type: boolean
         default: false
 
@@ -28,7 +27,7 @@ jobs:
   check-deals:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 6
     steps:
       - name: Checkout current main
         uses: actions/checkout@v6
@@ -42,13 +41,30 @@ jobs:
           cache: pip
       - name: Install dependencies
         run: python -m pip install -r requirements.txt
+      - name: Ensure OCR available (optional)
+        if: ${{ vars.QUICKLOOT_V3_ENABLED == 'true' && !inputs.test_alert && !inputs.dry_run && !inputs.migrate_state }}
+        continue-on-error: true
+        timeout-minutes: 1
+        run: |
+          if ! command -v tesseract >/dev/null; then
+            sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng
+          fi
       - name: Scan, test or migrate state
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          QUICKLOOT_OWNER_CHAT_ID: ${{ secrets.QUICKLOOT_OWNER_CHAT_ID }}
           UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
           UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
           QUICKLOOT_STATE_BACKEND: redis
+          QUICKLOOT_V3_ENABLED: ${{ vars.QUICKLOOT_V3_ENABLED }}
+          QUICKLOOT_RETAILER_ENABLED: ${{ vars.QUICKLOOT_RETAILER_ENABLED }}
+          QUICKLOOT_RETAILER_DATA_APPROVED: ${{ vars.QUICKLOOT_RETAILER_DATA_APPROVED }}
+          QUICKLOOT_RETAILER_LOCATION: ${{ secrets.QUICKLOOT_RETAILER_LOCATION }}
+          SWIGGY_MCP_ACCESS_TOKEN: ${{ secrets.SWIGGY_MCP_ACCESS_TOKEN }}
+          SWIGGY_ADDRESS_ID: ${{ secrets.SWIGGY_ADDRESS_ID }}
+          QUICKLOOT_PRICE_FEED_URL: ${{ secrets.QUICKLOOT_PRICE_FEED_URL }}
+          QUICKLOOT_PRICE_FEED_TOKEN: ${{ secrets.QUICKLOOT_PRICE_FEED_TOKEN }}
           TEST_ALERT: ${{ inputs.test_alert }}
           DRY_RUN: ${{ inputs.dry_run }}
           MIGRATE_STATE: ${{ inputs.migrate_state }}
@@ -60,9 +76,15 @@ jobs:
             fi
             python -m quickloot --migrate-state
           elif [ "$TEST_ALERT" = "true" ]; then
+            if [ "$DRY_RUN" = "true" ]; then
+              echo "Select test_alert alone."
+              exit 2
+            fi
             python -m quickloot --test-alert
           elif [ "$DRY_RUN" = "true" ]; then
-            python -m quickloot --dry-run
+            python -m quickloot.runner --dry-run
+          elif [ "$QUICKLOOT_V3_ENABLED" = "true" ]; then
+            python -m quickloot.runner
           else
             python -m quickloot
           fi
