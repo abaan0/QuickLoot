@@ -109,7 +109,17 @@ def delivery(store,bot,ident,send,*,post_id=None,fingerprint=None):
     return mode
 
 
+OCR_MARKER = '[Image text, may contain errors]'
+
+
+def display_body(text):
+    # OCR is internal evidence, not notification copy. Preserve the original
+    # caption (and any watchlist prefix), but never display the OCR dump.
+    return text.split(OCR_MARKER, 1)[0].strip() or 'Product details are in the original image or source post.'
+
+
 def render(post,deal,text,ident):
+    text = display_body(text)
     head=f'QUICKLOOT | {deal.category}'+(f' · {deal.retailer}' if deal.retailer else '')
     price=''
     if deal.price is not None:
@@ -269,7 +279,7 @@ def scan(config,store,bot=None,dry=False):
         if w and deal.price is not None and deal.price<=w['target'] and not deal.conditions:
             text='WATCHLIST TARGET REACHED (reported) · '+rupees(w['target'])+'\n'+text
         full,caption=render(post,deal,text,short)
-        recent[short]={'id':short,'at':now().isoformat(),'category':deal.category,'text':text[:500],'url':post.url,'fingerprint':deal.fingerprint,'conditions':deal.conditions,'coupons':coupon_codes(text)}
+        recent[short]={'id':short,'at':now().isoformat(),'category':deal.category,'text':display_body(text)[:500],'url':post.url,'fingerprint':deal.fingerprint,'conditions':deal.conditions,'coupons':coupon_codes(post.text)}
         def send(): return bot.send(full,caption,photos,keyboard(short,post.offer,post.url))
         outcome=delivery(store,bot,ident,send,post_id=post.id,fingerprint=deal.fingerprint)
         if outcome in ('photo','album','text'):

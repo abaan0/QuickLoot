@@ -116,7 +116,15 @@ def location_decision(text, config, assessor=None):
     return loc.status,label,True
 
 
+# Match product phrases, not individual food words inside appliance names.
+# Normalize punctuation and OCR line breaks first. Reject mixed appliance posts
+# conservatively rather than accidentally reporting an appliance as a grocery.
+APPLIANCE = re.compile(r'\b(?:rice cookers?|pressure cookers?|electric cookers?|slow cookers?|multi cookers?|multicookers?|induction stoves?|electric kettles?|electric hot pots?|sandwich makers?|bread makers?|coffee makers?|coffee machines?|air fryers?|airfryers?|microwave ovens?|food processors?|mixer grinders?|juicer machines?|toasters?)\b')
+
+
 def classify_v3(text, classifier=None):
+    if APPLIANCE.search(norm(re.sub(r'https?://\S+', ' ', text))):
+        return None
     if classifier is None:
         from .filtering import classify as classifier
     # Safe narrow exemptions, not general removal of blocked product terms.
